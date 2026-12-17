@@ -17,7 +17,8 @@ from ..ford.fusion_2016_asbuilt import SOURCE as ASBUILT_SOURCE
 from ..ford.asbuilt_catalog_view import CATALOG_CAVEAT as ASBUILT_CAVEAT
 
 INDEX_HTML = r"""<!doctype html>
-<html><head><meta charset="utf-8"><title>FordScope</title>
+<html lang="en"><head><meta charset="utf-8"><title>FordScope</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
  body{background:#0b0d0e;color:#d6dbdd;font:14px/1.5 -apple-system,Menlo,monospace;margin:0;padding:24px}
  h1{color:#39d353;font-size:20px;margin:0 0 12px;letter-spacing:.5px}
@@ -25,27 +26,41 @@ INDEX_HTML = r"""<!doctype html>
  .banner.sim{background:#3a2f00;color:#ffd166}
  .banner.live{background:#3a0d0d;color:#ff6b6b}
  .row{margin:10px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+ fieldset{border:0;padding:0;margin:0;min-width:0}
+ fieldset:disabled button{cursor:wait;opacity:.7}
+ button:disabled{cursor:default;color:#a4adb0;border-color:#454c50}
+ .scroll{overflow-x:auto}
  select,input,button{background:#15191b;color:#d6dbdd;border:1px solid #2a3033;border-radius:6px;padding:7px 10px;font:inherit}
  button{cursor:pointer;color:#39d353;border-color:#2f5c3a}
  button:hover{background:#1b2320}
- pre{background:#0f1213;border:1px solid #2a3033;border-radius:6px;padding:14px;overflow:auto;min-height:200px;white-space:pre-wrap}
+ pre{background:#0f1213;border:1px solid #2a3033;border-radius:6px;padding:14px;overflow:auto;white-space:pre-wrap}
+ pre:empty{margin:0;padding:0;border:0}
  table{border-collapse:collapse;margin:10px 0}
  td{border:1px solid #2a3033;padding:6px 14px}
  td:last-child{color:#39d353;text-align:right}
- .hint{color:#7d888c;font-size:12px}
+ .hint{color:#8b9599;font-size:12px}
+ @media(max-width:560px){
+  body{padding:12px}
+  select,input,button{max-width:100%;box-sizing:border-box;min-height:44px}
+  select,input{font-size:16px}
+  td{padding:5px}
+  pre,.banner,#liveStatus{overflow-wrap:anywhere}
+ }
 </style></head><body>
 <h1>FordScope</h1>
 <div class="hint">Native macOS diagnostics over your USB adapter (e.g. Vgate vLinker FS) — no Windows VM.</div>
-<div id="banner" class="banner"></div>
+<div id="banner" class="banner" role="status"></div>
+<fieldset id="controls" aria-label="Connection and diagnostics">
 <div class="row">
-  <select id="port"></select>
+  <select id="port" aria-label="Connection" disabled></select>
   <select id="profile" title="module profile for scans">
     <option value="">Vehicle: Auto</option>
     <option value="fusion2016">2016 Ford Fusion</option>
     <option value="generic">Generic Ford</option>
   </select>
-  <button onclick="connect()">Connect</button>
+  <button id="connectButton" onclick="connect()" disabled>Connect</button>
   <button onclick="disconnect()">Disconnect</button>
+  <span id="portStatus" role="status">Loading connections…</span>
 </div>
 <div class="row">
   <button onclick="run('/api/scan')">Whole-car scan</button>
@@ -60,131 +75,444 @@ INDEX_HTML = r"""<!doctype html>
   <button onclick="showReport()">Health report</button>
   <button onclick="window.location='/api/report.txt'">Download report</button>
   <button onclick="clearDtc()">Clear codes</button>
-  <input id="pid" value="0C" size="4"><button onclick="readPid()">Read PID (hex)</button>
+  <input id="pid" aria-label="PID (hex)" value="0C" size="4"><button onclick="readPid()">Read PID (hex)</button>
 </div>
 <div class="row">
-  <input id="livepids" value="0C,05,0D" size="18" title="comma-separated hex PIDs">
+  <input id="livepids" value="0C,05,0D" size="18" aria-label="Live PIDs" title="comma-separated hex PIDs" oninput="if(liveRun)stopLive('PIDs changed. Choose Start live to refresh.')">
   <button onclick="startLive()">Start live</button>
   <button onclick="stopLive()">Stop</button>
   <button onclick="showSupported()">Supported PIDs</button>
   <input id="logsamples" value="10" size="4" title="samples"><button onclick="downloadLog()">Download log (CSV)</button>
 </div>
-<div id="supported" class="row"></div>
+</fieldset>
+<div id="supported" class="row" aria-live="polite"></div>
+<div id="liveStatus" role="status"></div>
+<div class="scroll"><table id="live" aria-label="Live readings"></table></div>
+<pre id="out" aria-live="polite"></pre>
 <div class="row">
   <input id="asbuiltModule" size="10" placeholder="module (e.g. PANEL)">
   <input id="asbuiltSearch" size="16" placeholder="search name/key">
   <button onclick="showAsBuiltCatalog()">As-Built catalog (synthetic demo)</button>
 </div>
 <div id="asbuiltStaticCaveat" class="hint asbuilt-caveat">SYNTHETIC DEMO · UNVERIFIED · NEVER APPLY TO A VEHICLE — reference only, never a live read/write. See the As-Built catalog button for the SOURCE and each feature's module_confidence.</div>
-<div id="asbuilt"></div>
+<div id="asbuilt" class="scroll"></div>
 <div class="row">
   <input id="asbuiltLookupBlockLine" size="12" placeholder="block-line (e.g. 901-01-01)">
   <input id="asbuiltLookupLine" size="18" placeholder="full line hex (optional, e.g. 111111111161)">
   <button onclick="showAsBuiltLookup()">Decode demo line</button>
 </div>
 <div id="asbuiltLookupStaticCaveat" class="hint asbuilt-caveat">SYNTHETIC DEMO · UNVERIFIED · NEVER APPLY TO A VEHICLE — reference/checksum-math only, never a live UDS read/write. A VALID checksum means only the trailing byte is self-consistent, NOT that the value is correct for the vehicle (NEEDS ON-CAR CHECK).</div>
-<div id="asbuiltLookup"></div>
-<table id="live"></table>
-<pre id="out"></pre>
+<div id="asbuiltLookup" class="scroll"></div>
 <script>
-async function loadPorts(){const r=await fetch('/api/ports');const j=await r.json();
- const s=document.getElementById('port');s.innerHTML='';
- (j.ports||[]).forEach(p=>{const o=document.createElement('option');o.value=p;o.textContent=p;s.appendChild(o);});}
-function setBanner(t){const b=document.getElementById('banner');b.textContent=t||'';
- b.className='banner'+(t&&t.indexOf('LIVE')>=0?' live':(t?' sim':''));}
-async function connect(){const port=document.getElementById('port').value;
- const profile=document.getElementById('profile').value||null;
- setBanner('Connecting…');  // a real adapter's init handshake can take a few seconds
- try{const r=await fetch('/api/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({port,profile})});
- const j=await r.json();setBanner(j.banner||j.error);}
- catch(e){setBanner('Connection failed — is the FordScope app still running?');}}
-async function disconnect(){await fetch('/api/disconnect',{method:'POST'});setBanner('');document.getElementById('out').textContent='';}
-async function run(url){const r=await fetch(url);const j=await r.json();if(j.banner)setBanner(j.banner);
- document.getElementById('out').textContent=j.text||j.vin||j.error||JSON.stringify(j,null,2);}
-async function readPid(){const pid=document.getElementById('pid').value;
- const r=await fetch('/api/read?pid='+encodeURIComponent(pid));const j=await r.json();
- document.getElementById('out').textContent=j.error?j.error:(j.name+': '+j.value+' '+j.unit);}
-async function showReport(){const r=await fetch('/api/report');const j=await r.json();
- if(j.banner)setBanner(j.banner);
- document.getElementById('out').textContent=j.report||j.error||'';}
-async function showReadiness(){const r=await fetch('/api/readiness');const j=await r.json();
- if(j.banner)setBanner(j.banner);
- if(j.error){document.getElementById('out').textContent=j.error;return;}
- const pass=j.ready && !j.mil_on;
- let s=(pass?'READY — likely to PASS inspection':'NOT READY — would likely FAIL')+'\n';
- s+='  Check-engine (MIL): '+(j.mil_on?'ON':'off')+'\n';
- s+='  Stored trouble codes: '+j.dtc_count;
- if(j.not_ready && j.not_ready.length) s+='\n  Monitors not complete: '+j.not_ready.join(', ');
- document.getElementById('out').textContent=s;}
-async function showFreeze(){const r=await fetch('/api/freeze');const j=await r.json();
- if(j.banner)setBanner(j.banner);
- if(j.error){document.getElementById('out').textContent=j.error;return;}
- let s='Freeze frame '+(j.dtc?'(triggered by '+j.dtc+')':'(no stored freeze frame)')+':\n';
- s+=(j.rows||[]).map(x=>'  '+x.name+': '+x.value+' '+x.unit).join('\n');
- document.getElementById('out').textContent=s;}
-async function showCalibration(){const r=await fetch('/api/calibration');const j=await r.json();
- if(j.banner)setBanner(j.banner);
- if(j.error){document.getElementById('out').textContent=j.error;return;}
- let s='Calibration IDs: '+((j.calids&&j.calids.length)?j.calids.join(', '):'(none reported)')+'\n';
- s+='CVN: '+((j.cvns&&j.cvns.length)?j.cvns.join(', '):'(none reported)')+'\n';
- s+='ECU names: '+((j.ecu_names&&j.ecu_names.length)?j.ecu_names.join(', '):'(none reported)');
- document.getElementById('out').textContent=s;}
-async function showDtcStates(){const r=await fetch('/api/dtc-states');const j=await r.json();
- if(j.banner)setBanner(j.banner);
- if(j.error){document.getElementById('out').textContent=j.error;return;}
- let s='';['confirmed','pending','permanent'].forEach(k=>{const b=j[k];if(!b)return;
-  s+=k.toUpperCase()+(b.available===false?' (could not read)':'')+' — '+b.meaning+'\n';
-  s+=(b.codes&&b.codes.length?b.codes.map(c=>'  '+c.code+' '+(c.definition||'')).join('\n'):'  (none)')+'\n\n';});
- document.getElementById('out').textContent=s.trim();}
-async function showMonitors(){const r=await fetch('/api/monitor-tests');const j=await r.json();
- if(j.banner)setBanner(j.banner);
- if(j.error){document.getElementById('out').textContent=j.error;return;}
- const ms=j.monitors||[];
- let s=ms.length?'Emission monitor self-tests (Mode 06):\n':'No Mode 06 monitor data.';
- ms.forEach(m=>{const pass=m.tests.every(t=>t.passed);
-  s+='  '+m.category+': '+(pass?'PASS':'FAIL')+(m.standardized?'':' [OEM-specific MID]')+'\n';
-  m.tests.forEach(t=>{s+='    TID '+t.tid_hex+': '+t.value+'  ['+t.min+'..'+t.max+']  '+(t.passed?'ok':'OUT OF RANGE')+'\n';});});
- document.getElementById('out').textContent=s;}
-async function showDriveCycle(){const r=await fetch('/api/drive-cycle');const j=await r.json();
- if(j.banner)setBanner(j.banner);
- if(j.error){document.getElementById('out').textContent=j.error;return;}
- const tips=j.tips||[];
- let s=tips.length?'Drive-cycle guidance for not-ready monitors:\n':'All monitors ready — no drive cycle needed.';
- tips.forEach(t=>{s+='  • '+t.monitor+(t.ford_verified?' [Ford-verified]':' (generic)')+': '+t.guidance+'\n';});
- document.getElementById('out').textContent=s;}
-async function clearDtc(){
- if(!confirm('Clear stored trouble codes? This also resets emissions readiness monitors.'))return;
- const r=await fetch('/api/clear-dtc',{method:'POST'});const j=await r.json();
- if(j.banner)setBanner(j.banner);
- document.getElementById('out').textContent=j.ok?'Trouble codes cleared.':(j.error||'error');}
-let liveTimer=null;
-let liveHistory={};
-function sparkline(vals){const w=120,h=24,n=vals.length;if(n<2)return '';
- const nums=vals.filter(v=>typeof v==='number');if(nums.length<2)return '';
- const lo=Math.min(...nums),hi=Math.max(...nums),span=(hi-lo)||1;
- const pts=vals.map((v,i)=>{const x=(i/(n-1))*w;const y=typeof v==='number'?h-((v-lo)/span)*h:h;return x.toFixed(1)+','+y.toFixed(1);}).join(' ');
- return '<svg class="spark" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none"><polyline fill="none" stroke="#c0392b" stroke-width="1.5" points="'+pts+'"/></svg>';}
-async function pollLive(){const pids=document.getElementById('livepids').value;
- const t=document.getElementById('live');
- let j;
- try{const r=await fetch('/api/live?pids='+encodeURIComponent(pids));j=await r.json();}
- catch(e){t.innerHTML='<tr><td>live polling stopped — lost connection to FordScope</td></tr>';stopLive();return;}
- if(j.error){t.innerHTML='<tr><td>'+j.error+'</td></tr>';stopLive();return;}
- if(j.banner)setBanner(j.banner);
- (j.rows||[]).forEach(x=>{const k=x.pid;if(!(k in liveHistory))liveHistory[k]=[];const hh=liveHistory[k];hh.push(typeof x.value==='number'?x.value:null);if(hh.length>40)hh.shift();});
- t.innerHTML=(j.rows||[]).map(x=>'<tr><td>'+x.name+'</td><td>'+(x.value==null?'—':x.value+' '+x.unit)+'</td><td>'+sparkline(liveHistory[x.pid]||[])+'</td></tr>').join('');}
-function startLive(){stopLive();liveHistory={};pollLive();liveTimer=setInterval(pollLive,1000);}
-function stopLive(){if(liveTimer){clearInterval(liveTimer);liveTimer=null;}}
-function downloadLog(){const pids=document.getElementById('livepids').value;
+const isText = value => typeof value === 'string' && value.trim().length > 0;
+
+async function loadPorts() {
+  const select = document.getElementById('port');
+  const status = document.getElementById('portStatus');
+  const button = document.getElementById('connectButton');
+  select.disabled = button.disabled = true;
+  try {
+    const response = await fetch('/api/ports');
+    const data = await response.json();
+    if (!response.ok || data.error || !Array.isArray(data.ports) || !data.ports.length || !data.ports.every(isText)) {
+      status.textContent = 'No connections available. Reload the page to retry.';
+      return;
+    }
+    select.textContent = '';
+    for (const port of data.ports) {
+      const option = document.createElement('option');
+      option.value = option.textContent = port;
+      select.appendChild(option);
+    }
+    select.disabled = button.disabled = false;
+    status.textContent = '';
+  } catch {
+    status.textContent = 'Could not load connections. Reload the page to retry.';
+  }
+}
+
+function setBanner(text) {
+  const banner = document.getElementById('banner');
+  if (banner.textContent === (text || '')) return;
+  banner.textContent = text || '';
+  banner.className = 'banner' + (text?.includes('LIVE') ? ' live' : (text ? ' sim' : ''));
+}
+
+// Reads share one output panel. Each new action supersedes any pending result
+// for that panel, including a response whose JSON body is still arriving.
+const controls = document.getElementById('controls');
+const out = document.getElementById('out');
+const supported = document.getElementById('supported');
+let outputVersion = 0;
+let supportedVersion = 0;
+let requestSequence = 0;
+let lastConfirmedRead = 0;
+// A successful connection or snapshot labels the backend. Progress messages,
+// errors and single PID reads do not identify a source.
+let sourceBanner = null;
+
+function resetSession() {
+  stopLive();
+  outputVersion++;
+  supportedVersion++;
+  out.textContent = '';
+  supported.textContent = '';
+  sourceBanner = null;
+  setBanner('');
+}
+
+async function changeConnection(url, options, progress, failure) {
+  if (controls.disabled) return;
+  controls.disabled = true;
+  resetSession();
+  setBanner(progress);
+  try {
+    const response = await fetch(url, options);
+    const data = await response.json();
+    if (!response.ok || data.error) setBanner(data.error || failure);
+    else if (url === '/api/connect') {
+      if (isText(data.banner)) sourceBanner = data.banner;
+      setBanner(sourceBanner || failure);
+    }
+    else setBanner(data.ok ? '' : failure);
+  } catch {
+    setBanner(failure);
+  } finally {
+    controls.disabled = false;
+  }
+}
+
+function connect() {
+  const port = document.getElementById('port').value;
+  if (document.getElementById('connectButton').disabled || !port.trim()) return;
+  const profile = document.getElementById('profile').value || null;
+  return changeConnection('/api/connect', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({port, profile})
+  }, 'Connecting…', 'Connection failed — is the FordScope app still running?');
+}
+
+function disconnect() {
+  return changeConnection('/api/disconnect', {method: 'POST'}, 'Disconnecting…',
+    'Could not confirm disconnect. The previous connection may still be active.');
+}
+
+// Reads in different panels can finish in any order. A slow report can still
+// be useful, but it cannot replace a newer banner or disconnect a newer read.
+function conflictsWithNewerRead(sequence, response, data) {
+  return sequence < lastConfirmedRead && (response.status === 409 ||
+    (data?.banner && data.banner !== sourceBanner));
+}
+
+function responseError(sequence, response, data, fallback) {
+  if (conflictsWithNewerRead(sequence, response, data)) return fallback;
+  if (response.status === 409) resetSession();
+  if (!response.ok || !data || data.error) return isText(data?.error) ? data.error : fallback;
+  if (data.banner != null && !isText(data.banner)) return fallback;
+  return '';
+}
+
+function confirmRead(sequence, data) {
+  if (sequence < lastConfirmedRead) return;
+  lastConfirmedRead = sequence;
+  if (!data.banner) return;
+  if (sourceBanner && data.banner !== sourceBanner) {
+    // Another client may have switched backends. Never continue automatic
+    // polling on a different source or merge its data into the old graphs.
+    resetSession();
+    liveStatus.textContent = 'Source changed. Check the connection before starting live readings again.';
+  }
+  sourceBanner = data.banner;
+  setBanner(sourceBanner);
+}
+
+async function run(url, format = j => url === '/api/vin' ? j.vin : j.text,
+                   failure = 'Could not load results. Check the connection to FordScope.') {
+  if (controls.disabled) return;
+  const version = ++outputVersion;
+  const sequence = ++requestSequence;
+  out.textContent = 'Loading…';
+  try {
+    const response = await fetch(url);
+    const data = await response.json();
+    if (version !== outputVersion) return;
+    const error = responseError(sequence, response, data, failure);
+    if (error) { out.textContent = error; return; }
+    const result = format(data);
+    if (!isText(result)) { out.textContent = failure; return; }
+    confirmRead(sequence, data);
+    out.textContent = result;
+  } catch {
+    if (version === outputVersion) out.textContent = failure;
+  }
+}
+
+function normalizePid(value) {
+  const match = isText(value) && value.trim().match(/^(?:0x)?([0-9a-f]{1,2})$/i);
+  return match ? match[1].toUpperCase().padStart(2, '0') : null;
+}
+
+function validReading(row) {
+  return Number.isInteger(row?.pid) && row.pid >= 0 && row.pid <= 255 && isText(row.name)
+    && typeof row.unit === 'string' && (row.value === null || Number.isFinite(row.value));
+}
+
+function readPid() {
+  const pid = normalizePid(document.getElementById('pid').value);
+  if (!pid) {
+    outputVersion++;
+    out.textContent = 'Enter one hexadecimal PID from 00 to FF.';
+    return;
+  }
+  return run('/api/read?pid=' + encodeURIComponent(pid), j => {
+    if (!validReading(j) || j.pid !== parseInt(pid, 16)) return '';
+    return j.name + ': ' + (j.value === null ? '—' : j.value + ' ' + j.unit);
+  });
+}
+
+function showReport() {
+  return run('/api/report', j => typeof j.report === 'string' && j.report.trim() ? j.report : '',
+    'Could not load the health report. Check the connection and choose Health report to retry.');
+}
+
+function showReadiness() {
+  return run('/api/readiness', j => {
+    if (typeof j.ready !== 'boolean' || typeof j.mil_on !== 'boolean' ||
+        !Number.isInteger(j.dtc_count) || j.dtc_count < 0 ||
+        !Array.isArray(j.not_ready) || !j.not_ready.every(isText)) return '';
+    const source = /SIMULAT/i.test(j.banner) ? 'Simulated readiness' : 'Readiness (unvalidated)';
+    let s = source + ' — ' + (j.ready && !j.mil_on ? 'READY' : 'NOT READY') + '\n';
+    s+='  Check-engine (MIL): '+(j.mil_on?'ON':'off')+'\n';
+    s+='  Stored trouble codes: '+j.dtc_count;
+    if(j.not_ready && j.not_ready.length) s+='\n  Monitors not complete: '+j.not_ready.join(', ');
+    return s;
+  });
+}
+
+function showFreeze() {
+  return run('/api/freeze', j => {
+    if (!Array.isArray(j.rows) || !j.rows.every(validReading) || !(j.dtc === null || isText(j.dtc))) return '';
+    let s='Freeze frame '+(j.dtc?'(triggered by '+j.dtc+')':'(no stored freeze frame)')+':\n';
+    s+=(j.rows||[]).map(x=>'  '+x.name+': '+x.value+' '+x.unit).join('\n');
+    return s;
+  });
+}
+
+function showCalibration() {
+  return run('/api/calibration', j => {
+    if (![j.calids, j.cvns, j.ecu_names].every(Array.isArray)) return '';
+    let s='Calibration IDs: '+((j.calids&&j.calids.length)?j.calids.join(', '):'(none reported)')+'\n';
+    s+='CVN: '+((j.cvns&&j.cvns.length)?j.cvns.join(', '):'(none reported)')+'\n';
+    s+='ECU names: '+((j.ecu_names&&j.ecu_names.length)?j.ecu_names.join(', '):'(none reported)');
+    return s;
+  });
+}
+
+function showDtcStates() {
+  return run('/api/dtc-states', j => {
+    return ['confirmed', 'pending', 'permanent'].map(key => {
+      const bucket = j[key];
+      const heading = key.toUpperCase() + (isText(bucket?.meaning) ? ' — ' + bucket.meaning : '');
+      if (bucket?.available !== true || !Array.isArray(bucket.codes) ||
+          !bucket.codes.every(item => isText(item?.code))) return heading + '\n  Unavailable';
+      const codes = bucket.codes.map(item => '  ' + item.code + ' ' + (item.definition || ''));
+      return heading + '\n' + (codes.join('\n') || '  No codes reported');
+    }).join('\n\n');
+  });
+}
+
+function showMonitors() {
+  return run('/api/monitor-tests', j => {
+    const ms = j.monitors;
+    if (!Array.isArray(ms) || !ms.every(m => isText(m?.category) && Array.isArray(m.tests)
+        && m.tests.length && m.tests.every(t => typeof t?.passed === 'boolean' && isText(t.tid_hex)
+          && [t.value, t.min, t.max].every(Number.isFinite)))) return '';
+    let s=ms.length?'Emission monitor self-tests (Mode 06):\n':'No Mode 06 monitor data.';
+    ms.forEach(m=>{const pass=m.tests.every(t=>t.passed);
+     s+='  '+m.category+': '+(pass?'PASS':'FAIL')+(m.standardized?'':' [OEM-specific MID]')+'\n';
+     m.tests.forEach(t=>{s+='    TID '+t.tid_hex+': '+t.value+'  ['+t.min+'..'+t.max+']  '+(t.passed?'ok':'OUT OF RANGE')+'\n';});});
+    return s;
+  });
+}
+
+function showDriveCycle() {
+  return run('/api/drive-cycle', j => {
+    const tips = j.tips;
+    if (!Array.isArray(tips) || !tips.every(t => isText(t?.monitor) && isText(t.guidance))) return '';
+    let s=tips.length?'Drive-cycle guidance for not-ready monitors:\n':'No drive-cycle guidance was reported.';
+    tips.forEach(t=>{s+='  • '+t.monitor+(t.ford_verified?' [Ford-verified]':' (generic)')+': '+t.guidance+'\n';});
+    return s;
+  });
+}
+
+async function clearDtc() {
+  if (!confirm('Clear stored trouble codes? This also resets emissions readiness monitors.')) return;
+  const version = ++outputVersion;
+  const sequence = ++requestSequence;
+  const unknown = 'FordScope could not confirm whether the codes were cleared.';
+  out.textContent = 'Waiting for confirmation…';
+  try {
+    const r = await fetch('/api/clear-dtc', {method: 'POST'});
+    const j = await r.json();
+    if (version !== outputVersion) return;
+    const error = responseError(sequence, r, j, unknown);
+    if (!error && j.ok) confirmRead(sequence, j);
+    out.textContent = error || (j.ok ? 'Trouble codes cleared.' : unknown);
+  } catch {
+    if (version === outputVersion) out.textContent = unknown;
+  }
+}
+
+let liveRun = null;
+const liveTable = document.getElementById('live');
+const liveStatus = document.getElementById('liveStatus');
+
+function sparkline(values) {
+  if (values.length < 2) return '';
+  const w = 120, h = 24;
+  const min = Math.min(...values);
+  const span = Math.max(...values) - min || 1;
+  const points = values.map((value, i) => {
+    const x = i * w / (values.length - 1);
+    const y = h - (value - min) * h / span;
+    return x.toFixed(1) + ',' + y.toFixed(1);
+  }).join(' ');
+  return '<svg class="spark" width="120" height="24" viewBox="0 0 120 24" aria-hidden="true">'
+    + '<polyline fill="none" stroke="#c0392b" stroke-width="1.5" points="' + points + '"/></svg>';
+}
+
+function liveRow(row, liveHistory) {
+  const history = liveHistory.get(row.pid) || [];
+  // A gap breaks the line. Zero is a real reading.
+  if (row.value === null) history.length = 0;
+  else history.push(row.value);
+  if (history.length > 40) history.shift();
+  liveHistory.set(row.pid, history);
+  const reading = row.value == null ? '—' : row.value + ' ' + row.unit;
+  return '<tr><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(reading)
+    + '</td><td>' + sparkline(history) + '</td></tr>';
+}
+
+async function pollLive(run) {
+  // A queued tick or a late body/error belongs only to the run that started it.
+  if (run !== liveRun) return;
+  if (run.pending) {
+    const message = 'Waiting for a reading. Previous values may be stale. Choose Stop to cancel.';
+    if (liveStatus.textContent !== message) liveStatus.textContent = message;
+    return;
+  }
+  run.pending = true;
+  const sequence = ++requestSequence;
+  try{const r=await fetch('/api/live?pids=' + encodeURIComponent(run.pids), {signal: run.controller.signal});
+    const data = await r.json();
+    if (run !== liveRun) return;
+    if (conflictsWithNewerRead(sequence, r, data)) {
+      run.liveHistory.clear();
+      liveTable.innerHTML = '';
+      liveStatus.textContent = 'Waiting for the next reading…';
+      return;
+    }
+    const error = responseError(sequence, r, data, 'Live readings unavailable.');
+    const unseen = new Set(run.pids.split(',').map(pid => parseInt(pid, 16)));
+    if (error || !Array.isArray(data.rows) || !data.rows.every(row => validReading(row) && unseen.delete(row.pid))) {
+      stopLive(error || 'Live readings unavailable.');
+      return;
+    }
+    confirmRead(sequence, data);
+    if (run !== liveRun) return;
+    for (const pid of unseen) run.liveHistory.delete(pid);
+    liveTable.innerHTML = data.rows.map(row => liveRow(row, run.liveHistory)).join('');
+    liveStatus.textContent = data.rows.length ? '' : 'No readings for these PIDs.';
+  } catch {
+    if (run === liveRun) stopLive('Live polling stopped — lost connection to FordScope.');
+  } finally {
+    run.pending = false;
+  }
+}
+
+function selectedPids() {
+  const input = document.getElementById('livepids');
+  const pids = input.value.split(',').map(normalizePid);
+  if (pids.includes(null)) {
+    stopLive('Enter one or more hexadecimal PIDs from 00 to FF, separated by commas.');
+    return null;
+  }
+  input.value = [...new Set(pids)].join(',');
+  return input.value;
+}
+
+function startLive() {
+  if (controls.disabled) return;
+  stopLive();
+  const pids = selectedPids();
+  if (!pids) return;
+  const run = {
+    pids,
+    controller: new AbortController(),
+    liveHistory: new Map(),
+    pending: false,
+  };
+  liveRun = run;
+  liveStatus.textContent = 'Loading readings…';
+  run.timer = setInterval(() => pollLive(run), 1000);
+  pollLive(run);
+}
+
+function stopLive(message = '') {
+  if (liveRun) {
+    clearInterval(liveRun.timer);
+    liveRun.controller.abort();
+    liveRun = null;
+  }
+  liveTable.innerHTML = '';
+  liveStatus.textContent = message;
+}
+
+function downloadLog(){const pids=selectedPids();if(!pids)return;
  const n=document.getElementById('logsamples').value;
  window.location='/api/log?pids='+encodeURIComponent(pids)+'&samples='+encodeURIComponent(n);}
-function addLive(hex){const i=document.getElementById('livepids');
- const cur=i.value.split(',').map(s=>s.trim()).filter(Boolean);
- if(!cur.includes(hex)){cur.push(hex);i.value=cur.join(',');}}
-async function showSupported(){const r=await fetch('/api/supported');const j=await r.json();
- if(j.banner)setBanner(j.banner);const d=document.getElementById('supported');
- if(j.error){d.textContent=j.error;return;}
- d.innerHTML=(j.pids||[]).map(p=>'<button title="'+(p.decodable?'add to live dashboard':'no decoder yet')+'" onclick="addLive(\''+p.hex+'\')">'+p.hex+' '+p.name+'</button>').join('');}
+
+function addLive(hex) {
+  const input = document.getElementById('livepids');
+  const current = input.value.trim() ? selectedPids() : '';
+  if (current === null || current.split(',').includes(hex)) return;
+  input.value = current ? current + ',' + hex : hex;
+  if (liveRun) startLive();
+}
+
+async function showSupported() {
+  if (controls.disabled) return;
+  const version = ++supportedVersion;
+  const sequence = ++requestSequence;
+  const failure = 'Could not load supported PIDs.';
+  supported.textContent = 'Loading supported PIDs…';
+  try {
+    const response = await fetch('/api/supported');
+    const data = await response.json();
+    if (version !== supportedVersion) return;
+    const error = responseError(sequence, response, data, failure);
+    if (error) { supported.textContent = error; return; }
+    if (!Array.isArray(data.pids) || !data.pids.every(p => normalizePid(p?.hex) &&
+        isText(p.name) && typeof p.decodable === 'boolean')) {
+      supported.textContent = failure;
+      return;
+    }
+    confirmRead(sequence, data);
+    supported.textContent = data.pids.length ? '' : 'No supported PIDs were reported.';
+    if (data.pids.some(p => !p.decodable)) supported.textContent = 'Disabled PIDs have no decoder.';
+    for (const pid of data.pids) {
+      const button = document.createElement('button');
+      const hex = normalizePid(pid.hex);
+      button.title = pid.decodable ? 'Add to live dashboard' : 'No decoder available';
+      button.textContent = hex + ' ' + pid.name;
+      button.disabled = !pid.decodable;
+      if (pid.decodable) button.onclick = () => addLive(hex);
+      supported.appendChild(button);
+    }
+  } catch {
+    if (version === supportedVersion) supported.textContent = failure;
+  }
+}
+
 function escapeHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 async function showAsBuiltCatalog(){
  // Static synthetic demo catalog -- works with NO vehicle connected (no banner,

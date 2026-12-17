@@ -12,7 +12,30 @@ PYTHONPATH=src python3 -m fordscope read 0C
 PYTHONPATH=src python3 -m fordscope.webapp
 ```
 
-Choose **Demo (simulator)** and **Connect**. Open **Whole-car scan**, then **Health report**. Stop the local server with Control+C.
+Choose **Demo (simulator)** and **Connect**, then open **Whole-car scan**.
+If the connection list fails to load, reload the page. **Readiness** shows
+simulated monitor status. It cannot predict a vehicle inspection result.
+
+Choose **Start live** and wait for a second reading to see the graphs. Use
+one or two hex digits per PID, for example `0C,05,0D`. The dashboard samples
+each distinct PID once per poll. **Supported PIDs** lets you add another
+reading. Editing the list by hand stops polling until you choose **Start live**
+again.
+
+If a request runs past the next poll, a message flags the previous values as
+potentially stale. A missing value breaks the graph. **Stop** clears it.
+
+Use one dashboard tab per server. The server shares its connection across
+clients. A change in the source banner stops polling and clears earlier
+results. The banner identifies the backend, so it cannot distinguish two
+connections using the same backend. Single PID reads carry no banner.
+If another client changes the connection, reconnect here before reading again.
+
+Open **Health report** to see trouble codes and any session statistics. The simulator
+keeps the minimum, maximum and average for each sampled numeric PID until
+disconnect or reconnect. A failed refresh replaces the old report with an
+error. Check the connection and choose **Health report** again to retry.
+Stop the local server with Control+C.
 
 See the [design notes](docs/DESIGN.md) for the transport, protocol and service layers.
 
@@ -102,4 +125,12 @@ python3 -m fordscope --backend elm327 --port /dev/tty.usbserial-XXXX --profile f
 
 ```bash
 ./run_tests.sh        # the full stdlib-unittest suite (no third-party deps); exit 0 == green
+```
+
+The [dashboard tests](tests/dashboard.test.cjs) run separately with Node.js 18 or
+later. They execute the embedded script with simulated responses and a manual
+clock. No packages, browser, server or adapter are needed.
+
+```sh
+node tests/dashboard.test.cjs
 ```
