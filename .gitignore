@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.DS_Store
+logs/
+*.log
+
+.env*
+*.csv
+*backup*.json
+*.log
+reports/
+dist/
+build/
