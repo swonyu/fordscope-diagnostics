@@ -177,7 +177,7 @@ class ObdClient:
         try:
             vin = resp[3:].decode("ascii").rstrip("\x00").strip()
         except UnicodeDecodeError:
-            raise ObdError("VIN response contains non-ASCII bytes")
+            raise ObdError("VIN response contains non-ASCII bytes") from None
         # A VIN is exactly 17 alphanumeric chars; a truncated OR content-corrupted
         # read must NOT be surfaced as a complete VIN — signal the error instead.
         if len(vin) != 17 or not vin.isalnum():

@@ -4,6 +4,7 @@ Fixtures are hand-derived from the classic-CAN and OBD-II byte formats, not from
 the code under test (see docs/DESIGN.md §6).
 """
 import unittest
+from dataclasses import FrozenInstanceError
 
 from fordscope.transport.base import (
     CanFrame,
@@ -55,7 +56,7 @@ class CanFrameTests(unittest.TestCase):
     def test_frozen_and_hashable(self):
         f = CanFrame(0x123, b"\x01")
         _ = {f}  # hashable -> can live in a set
-        with self.assertRaises(Exception):
+        with self.assertRaises(FrozenInstanceError):
             f.arbitration_id = 5  # type: ignore[misc]  # frozen
 
 

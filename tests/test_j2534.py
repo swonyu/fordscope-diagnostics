@@ -469,7 +469,7 @@ class PassThruMsgCAbiTests(unittest.TestCase):
 
     def test_data_capacity_is_4128(self):
         self.assertEqual(PASSTHRU_MSG_DATA_LEN, 4128)
-        self.assertEqual(getattr(CPassThruMsg, "Data").size, 4128)
+        self.assertEqual(CPassThruMsg.Data.size, 4128)
 
     def test_pack_sets_datasize_and_copies_data(self):
         # Raw-CAN PASSTHRU_MSG for ID 0x7DF + payload 02 01 0C: Data = 00 00 07 DF 02

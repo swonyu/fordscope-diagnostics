@@ -5,7 +5,6 @@ from fordscope.transport import SimulatorTransport
 from fordscope.isotp import IsoTpSocket, SimulatedIsoTpEcu
 from fordscope.uds import UdsClient, SimulatedUdsEcu
 from fordscope.ford import (
-    AsBuiltBlock,
     parse_block,
     compute_checksum,
     AsBuiltCoder,

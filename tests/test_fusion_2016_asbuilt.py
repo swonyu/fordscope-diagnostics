@@ -1,8 +1,7 @@
 """Offline synthetic catalog filtering, provenance and checksum arithmetic."""
-import re
 import unittest
 
-from fordscope.ford import fusion_2016, FUSION_2016_ASBUILT, AsBuiltFeatureRef, additive_checksum
+from fordscope.ford import fusion_2016, FUSION_2016_ASBUILT, additive_checksum
 from fordscope.ford.fusion_2016_asbuilt import (
     SOURCE, parse_hex_bytes, verify_full_line, features_at_block_line,
 )

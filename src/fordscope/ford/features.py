@@ -14,7 +14,7 @@ unverified. Confirm any mapping against your own vehicle before applying it
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, Optional
 
 from .asbuilt_format import AsBuiltBlock

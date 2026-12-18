@@ -97,7 +97,7 @@ class SendPathTests(unittest.TestCase):
 
     def test_rejects_payload_over_classic_max(self):
         sock, _ecu, _bus = make_pair(lambda req: None)
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(IsoTpError, "4096 bytes exceeds classic ISO-TP max 4095"):
             sock.send(bytes(4096))
 
     def test_multiframe_send_with_block_size_two(self):
